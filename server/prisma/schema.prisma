@@ -1,0 +1,64 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Admin users for back office
+model Admin {
+  id        String   @id @default(cuid())
+  username  String   @unique
+  password  String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// Question categories
+model Category {
+  id          String     @id @default(cuid())
+  name        String     @unique
+  description String?
+  color       String     @default("#6366f1")
+  isActive    Boolean    @default(true)
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+  questions   Question[]
+}
+
+// Questions for the game
+model Question {
+  id             String       @id @default(cuid())
+  type           QuestionType @default(IMAGE)
+  content        String       // URL for image or text content
+  answers        String[]     // Array of acceptable answers
+  hint           String?      // Optional hint
+  difficulty     Int          @default(1) // 1-5 difficulty scale
+  categoryId     String
+  category       Category     @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  isActive       Boolean      @default(true)
+  timesPlayed    Int          @default(0)
+  timesCorrect   Int          @default(0)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@index([categoryId])
+  @@index([isActive])
+}
+
+enum QuestionType {
+  IMAGE
+  TEXT
+}
+
+// Game statistics (optional, for tracking)
+model GameStats {
+  id            String   @id @default(cuid())
+  roomCode      String
+  playerCount   Int
+  roundsPlayed  Int
+  winnerName    String?
+  createdAt     DateTime @default(now())
+}
