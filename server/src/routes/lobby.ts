@@ -28,7 +28,6 @@ lobbyRouter.get('/rooms/:code', (req, res) => {
       code: room.code,
       hostName: room.hostName,
       playerCount: room.players.size,
-      maxPlayers: room.settings.maxPlayers,
       isPublic: room.settings.isPublic,
       status: room.status,
     });

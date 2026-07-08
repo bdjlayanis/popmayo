@@ -180,6 +180,7 @@ export interface Question {
   id: string;
   type: 'IMAGE' | 'TEXT';
   content: string;
+  textOverlay?: string | null;
   answers: string[];
   hint: string | null;
   difficulty: number;
@@ -195,6 +196,7 @@ export interface Question {
 export interface QuestionInput {
   type: 'IMAGE' | 'TEXT';
   content: string;
+  textOverlay?: string | null;
   answers: string[];
   hint?: string | null;
   difficulty?: number;

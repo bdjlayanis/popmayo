@@ -22,8 +22,8 @@ export function AdminQuestions() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [formType, setFormType] = useState<'IMAGE' | 'TEXT'>('TEXT');
   const [formContent, setFormContent] = useState('');
+  const [formTextOverlay, setFormTextOverlay] = useState('');
   const [formAnswers, setFormAnswers] = useState('');
-  const [formHint, setFormHint] = useState('');
   const [formDifficulty, setFormDifficulty] = useState(1);
   const [formCategoryId, setFormCategoryId] = useState('');
   const [isUploading, setIsUploading] = useState(false);
@@ -78,8 +78,8 @@ export function AdminQuestions() {
     setEditingId(null);
     setFormType('TEXT');
     setFormContent('');
+    setFormTextOverlay('');
     setFormAnswers('');
-    setFormHint('');
     setFormDifficulty(1);
     if (categories.length > 0) {
       setFormCategoryId(categories[0].id);
@@ -91,8 +91,8 @@ export function AdminQuestions() {
     setEditingId(question.id);
     setFormType(question.type);
     setFormContent(question.content);
+    setFormTextOverlay(question.textOverlay || '');
     setFormAnswers(question.answers.join(', '));
-    setFormHint(question.hint || '');
     setFormDifficulty(question.difficulty);
     setFormCategoryId(question.categoryId);
   };
@@ -139,8 +139,8 @@ export function AdminQuestions() {
     const questionData = {
       type: formType,
       content: formContent.trim(),
+      textOverlay: formType === 'IMAGE' && formTextOverlay.trim() ? formTextOverlay.trim() : null,
       answers,
-      hint: formHint.trim() || null,
       difficulty: formDifficulty,
       categoryId: formCategoryId,
     };
@@ -299,7 +299,26 @@ export function AdminQuestions() {
             </div>
           </div>
 
-          <div className="grid md:grid-cols-3 gap-4 mb-4">
+          {/* Text Overlay for Image Questions */}
+          {formType === 'IMAGE' && (
+            <div className="mb-4">
+              <label className="block text-sm text-gray-400 mb-1">
+                Text Overlay (optional)
+              </label>
+              <input
+                type="text"
+                value={formTextOverlay}
+                onChange={(e) => setFormTextOverlay(e.target.value)}
+                className="w-full px-4 py-2 rounded-lg"
+                placeholder="Text to display over the image (e.g., 'What movie is this from?')"
+              />
+              <p className="text-xs text-gray-500 mt-1">
+                This text will appear centered over the image during gameplay
+              </p>
+            </div>
+          )}
+
+          <div className="grid md:grid-cols-2 gap-4 mb-4">
             {/* Category */}
             <div>
               <label className="block text-sm text-gray-400 mb-1">Category *</label>
@@ -315,18 +334,6 @@ export function AdminQuestions() {
                   </option>
                 ))}
               </select>
-            </div>
-
-            {/* Hint */}
-            <div>
-              <label className="block text-sm text-gray-400 mb-1">Hint (optional)</label>
-              <input
-                type="text"
-                value={formHint}
-                onChange={(e) => setFormHint(e.target.value)}
-                className="w-full px-4 py-2 rounded-lg"
-                placeholder="A helpful hint"
-              />
             </div>
 
             {/* Difficulty */}
@@ -466,9 +473,9 @@ export function AdminQuestions() {
                       </span>
                     </div>
 
-                    {question.hint && (
-                      <p className="text-sm text-yellow-400/70 mt-1">
-                        Hint: {question.hint}
+                    {question.textOverlay && (
+                      <p className="text-sm text-purple-400/70 mt-1">
+                        Text Overlay: {question.textOverlay}
                       </p>
                     )}
                   </div>

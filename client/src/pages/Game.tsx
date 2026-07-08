@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { socketService } from '../lib/socket';
-import { useGameStore, Player, GameQuestion, RoundResult, ChatMessage } from '../stores/gameStore';
+import { useGameStore, Player, GameQuestion, RoundResult, ChatMessage, GameSettings } from '../stores/gameStore';
 import { WaitingRoom } from '../components/game/WaitingRoom';
 import { GamePlay } from '../components/game/GamePlay';
 import { GameResults } from '../components/game/GameResults';
@@ -62,11 +62,11 @@ export function Game() {
       updatePlayers(data.players);
     });
 
-    socket.on('settings_updated', (data: { settings: typeof useGameStore.getState().settings }) => {
+    socket.on('settings_updated', (data: { settings: GameSettings }) => {
       updateSettings(data.settings);
     });
 
-    socket.on('game_starting', (data: { totalRounds: number }) => {
+    socket.on('game_starting', () => {
       setStatus('starting');
       toast('Game starting!');
     });
@@ -79,25 +79,38 @@ export function Game() {
       setHint(data.hint);
     });
 
+    socket.on('player_answered_correctly', (data: { playerId: string; playerName: string; points: number; timeMs: number; leaderboard: Player[] }) => {
+      updatePlayers(data.leaderboard);
+      if (data.playerId === playerId) {
+        toast.success(`You got it! +${data.points} points`);
+      } else {
+        toast(`${data.playerName} got it! +${data.points} points`);
+      }
+    });
+
     socket.on('round_won', (data: { winner: { id: string; name: string; timeMs: number; points: number }; correctAnswer: string; leaderboard: Player[] }) => {
       setRoundWinner(data.winner, data.correctAnswer, data.leaderboard);
       if (data.winner.id === playerId) {
-        toast.success(`You got it! +${data.points} points`);
+        toast.success(`You got it! +${data.winner.points} points`);
       } else {
         toast(`${data.winner.name} got it!`);
       }
     });
 
-    socket.on('round_timeout', (data: { correctAnswer: string; leaderboard: Player[] }) => {
-      setRoundTimeout(data.correctAnswer, data.leaderboard);
-      toast('Time\'s up!');
+    socket.on('round_timeout', (data: { correctAnswer: string; leaderboard: Player[]; roundWinner?: { id: string; name: string; timeMs: number; points: number } | null }) => {
+      if (data.roundWinner) {
+        setRoundWinner(data.roundWinner, data.correctAnswer, data.leaderboard);
+      } else {
+        setRoundTimeout(data.correctAnswer, data.leaderboard);
+        toast('Time\'s up!');
+      }
     });
 
     socket.on('game_ended', (data: { leaderboard: Player[]; winner: Player | null; roundResults: RoundResult[] }) => {
       endGame(data.leaderboard, data.roundResults);
     });
 
-    socket.on('game_reset', (data: { room: { players: Player[]; settings: typeof useGameStore.getState().settings } }) => {
+    socket.on('game_reset', (data: { room: { players: Player[]; settings: GameSettings } }) => {
       updatePlayers(data.room.players);
       updateSettings(data.room.settings);
       setStatus('waiting');
@@ -130,6 +143,7 @@ export function Game() {
       socket.off('game_starting');
       socket.off('round_start');
       socket.off('hint_revealed');
+      socket.off('player_answered_correctly');
       socket.off('round_won');
       socket.off('round_timeout');
       socket.off('game_ended');

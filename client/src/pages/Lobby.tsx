@@ -43,27 +43,7 @@ export function Lobby() {
 
       const response = await socketService.emit<{
         success: boolean;
-        room: {
-          code: string;
-          hostId: string;
-          players: Array<{
-            id: string;
-            name: string;
-            score: number;
-            isHost: boolean;
-            isReady: boolean;
-            correctAnswers: number;
-          }>;
-          settings: {
-            maxPlayers: number;
-            roundTime: number;
-            totalRounds: number;
-            categoryIds: string[];
-            isPublic: boolean;
-            showHints: boolean;
-            hintDelay: number;
-          };
-        };
+        room: any;
         playerId: string;
       }>('join_room', {
         roomCode,

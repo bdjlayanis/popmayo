@@ -11,6 +11,7 @@ export const questionRouter = Router();
 const questionSchema = z.object({
   type: z.enum(['IMAGE', 'TEXT']),
   content: z.string().min(1),
+  textOverlay: z.string().optional().nullable(),
   answers: z.array(z.string().min(1)).min(1),
   hint: z.string().optional().nullable(),
   difficulty: z.number().int().min(1).max(5).optional(),

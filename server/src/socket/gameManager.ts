@@ -13,19 +13,20 @@ export interface Player {
 }
 
 export interface GameSettings {
-  maxPlayers: number;
   roundTime: number; // seconds
-  totalRounds: number;
+  pointsToWin: number;
   categoryIds: string[];
   isPublic: boolean;
-  showHints: boolean;
-  hintDelay: number; // seconds before hint appears
+  roomName?: string;
+  pointsMode: 'speed' | 'fixed'; // speed-based or everyone gets same points
+  categoryMode: 'union' | 'intersection'; // how to combine categories
 }
 
 export interface Question {
   id: string;
   type: 'IMAGE' | 'TEXT';
   content: string;
+  textOverlay: string | null;
   answers: string[];
   hint: string | null;
   categoryName: string;
@@ -54,13 +55,12 @@ export interface GameRoom {
 }
 
 const DEFAULT_SETTINGS: GameSettings = {
-  maxPlayers: 20,
   roundTime: 30,
-  totalRounds: 10,
+  pointsToWin: 50,
   categoryIds: [],
   isPublic: false,
-  showHints: true,
-  hintDelay: 15,
+  pointsMode: 'speed',
+  categoryMode: 'union',
 };
 
 class GameManager {
@@ -130,9 +130,7 @@ class GameManager {
       return null;
     }
 
-    if (room.players.size >= room.settings.maxPlayers) {
-      return null;
-    }
+    // No player limit - unlimited players allowed
 
     // Check if name is taken
     const nameTaken = Array.from(room.players.values()).some(
@@ -219,15 +217,15 @@ class GameManager {
     code: string;
     hostName: string;
     playerCount: number;
-    maxPlayers: number;
     status: string;
+    roomName?: string;
   }> {
     const publicRooms: Array<{
       code: string;
       hostName: string;
       playerCount: number;
-      maxPlayers: number;
       status: string;
+      roomName?: string;
     }> = [];
 
     for (const room of this.rooms.values()) {
@@ -236,8 +234,8 @@ class GameManager {
           code: room.code,
           hostName: room.hostName,
           playerCount: room.players.size,
-          maxPlayers: room.settings.maxPlayers,
           status: room.status,
+          roomName: room.settings.roomName,
         });
       }
     }
@@ -268,20 +266,21 @@ class GameManager {
             select: { name: true, color: true },
           },
         },
-        take: room.settings.totalRounds * 2, // Get extra questions
+        take: 100, // Load many questions for unlimited rounds
       });
 
-      if (questions.length < room.settings.totalRounds) {
-        return false;
+      if (questions.length < 10) {
+        return false; // Need at least 10 questions
       }
 
       // Shuffle questions
       const shuffled = questions.sort(() => Math.random() - 0.5);
 
-      room.questions = shuffled.slice(0, room.settings.totalRounds).map(q => ({
+      room.questions = shuffled.map(q => ({
         id: q.id,
         type: q.type,
         content: q.content,
+        textOverlay: q.textOverlay,
         answers: q.answers,
         hint: q.hint,
         categoryName: q.category.name,
@@ -295,8 +294,18 @@ class GameManager {
     }
   }
 
+  hasWinner(room: GameRoom): Player | null {
+    for (const player of room.players.values()) {
+      if (player.score >= room.settings.pointsToWin) {
+        return player;
+      }
+    }
+    return null;
+  }
+
   startRound(room: GameRoom): Question | null {
-    if (room.currentRound >= room.settings.totalRounds) {
+    // Check if someone reached the points goal
+    if (this.hasWinner(room)) {
       return null;
     }
 
@@ -309,6 +318,11 @@ class GameManager {
     room.roundWinner = null;
     room.status = 'playing';
 
+    // Reset answeredThisRound for all players
+    for (const player of room.players.values()) {
+      (player as any).answeredThisRound = {};
+    }
+
     return question;
   }
 
@@ -320,23 +334,51 @@ class GameManager {
     const player = room.players.get(playerId);
     if (!player) return null;
 
-    // Already has a winner
-    if (room.roundWinner) {
+    // Check if player already answered correctly this round
+    const alreadyAnswered = (player as any).answeredThisRound && (player as any).answeredThisRound[room.currentQuestion.id];
+    if (alreadyAnswered) {
       return null;
     }
 
-    const normalizedAnswer = answer.toLowerCase().trim();
+    // Normalize answer: remove spaces, punctuation, and convert to lowercase
+    const normalizedAnswer = answer.toLowerCase().trim().replace(/[\s\-'\.]/g, '');
     const isCorrect = room.currentQuestion.answers.some(
-      a => a.toLowerCase() === normalizedAnswer
+      a => a.toLowerCase().replace(/[\s\-'\.]/g, '') === normalizedAnswer
     );
 
     const timeMs = Date.now() - room.roundStartTime;
 
     if (isCorrect) {
-      // Calculate points based on speed (max 1000 points)
-      const maxTime = room.settings.roundTime * 1000;
-      const timeRatio = Math.max(0, 1 - timeMs / maxTime);
-      const points = Math.round(500 + 500 * timeRatio);
+      // Mark player as answered for this round
+      if (!(player as any).answeredThisRound) {
+        (player as any).answeredThisRound = {};
+      }
+      (player as any).answeredThisRound[room.currentQuestion.id] = true;
+
+      // Calculate points based on mode
+      let points = 10;
+
+      if (room.settings.pointsMode === 'fixed') {
+        // Everyone gets same points
+        points = 10;
+      } else {
+        // Speed-based: position-based scoring
+        const correctAnswersCount = Array.from(room.players.values()).filter(
+          p => (p as any).answeredThisRound && room.currentQuestion && (p as any).answeredThisRound[room.currentQuestion.id]
+        ).length;
+
+        if (correctAnswersCount === 1) {
+          points = 10; // First player
+        } else if (correctAnswersCount === 2) {
+          points = 8;  // Second player
+        } else if (correctAnswersCount === 3) {
+          points = 6;  // Third player
+        } else if (correctAnswersCount === 4) {
+          points = 4;  // Fourth player
+        } else {
+          points = 2;  // Fifth+ player
+        }
+      }
 
       player.score += points;
       player.correctAnswers++;
@@ -344,24 +386,10 @@ class GameManager {
         player.fastestAnswer = timeMs;
       }
 
-      room.roundWinner = player;
-      room.status = 'between_rounds';
-
-      // Record result
-      room.roundResults.push({
-        round: room.currentRound,
-        question: room.currentQuestion,
-        winner: { name: player.name, time: timeMs },
-      });
-
-      // Update question stats
-      prisma.question.update({
-        where: { id: room.currentQuestion.id },
-        data: {
-          timesPlayed: { increment: 1 },
-          timesCorrect: { increment: 1 },
-        },
-      }).catch(console.error);
+      // Set first correct answer as winner for the round
+      if (!room.roundWinner) {
+        room.roundWinner = player;
+      }
 
       return { correct: true, timeMs, points };
     }
@@ -374,19 +402,25 @@ class GameManager {
 
     room.status = 'between_rounds';
 
-    // If no winner, still record the result
-    if (!room.roundWinner && room.currentQuestion) {
+    // Record the result
+    if (room.currentQuestion) {
+      // Count how many players got it right
+      const correctCount = Array.from(room.players.values()).filter(
+        p => (p as any).answeredThisRound && (p as any).answeredThisRound[room.currentQuestion!.id]
+      ).length;
+
       room.roundResults.push({
         round: room.currentRound,
         question: room.currentQuestion,
-        winner: null,
+        winner: room.roundWinner ? { name: room.roundWinner.name, time: room.roundWinner.fastestAnswer || 0 } : null,
       });
 
-      // Update question stats (played but not answered)
+      // Update question stats
       prisma.question.update({
         where: { id: room.currentQuestion.id },
         data: {
           timesPlayed: { increment: 1 },
+          timesCorrect: { increment: correctCount },
         },
       }).catch(console.error);
     }
@@ -443,6 +477,17 @@ class GameManager {
   allPlayersReady(room: GameRoom): boolean {
     if (room.players.size < 2) return false;
     return Array.from(room.players.values()).every(p => p.isReady);
+  }
+
+  checkAllPlayersAnswered(room: GameRoom): boolean {
+    if (!room.currentQuestion) return false;
+
+    // Check if all players have answered this question
+    const allAnswered = Array.from(room.players.values()).every(
+      player => (player as any).answeredThisRound && (player as any).answeredThisRound[room.currentQuestion!.id]
+    );
+
+    return allAnswered;
   }
 
   kickPlayer(room: GameRoom, playerId: string): Player | null {

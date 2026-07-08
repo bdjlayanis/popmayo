@@ -6,15 +6,16 @@ export function setupGameSocket(io: Server) {
     console.log(`Player connected: ${socket.id}`);
 
     // Create room
-    socket.on('create_room', async (data: { playerName: string; settings?: Partial<GameSettings> }, callback) => {
+    socket.on('create_room', async (data: { playerName: string; isPublic?: boolean; settings?: Partial<GameSettings> }, callback) => {
       try {
-        const { playerName, settings } = data;
+        const { playerName, isPublic, settings } = data;
 
         if (!playerName || playerName.trim().length < 2) {
           return callback({ error: 'Invalid player name' });
         }
 
-        const room = gameManager.createRoom(socket.id, playerName.trim(), settings);
+        const mergedSettings = { ...settings, isPublic: isPublic !== undefined ? isPublic : (settings?.isPublic || false) };
+        const room = gameManager.createRoom(socket.id, playerName.trim(), mergedSettings);
         socket.join(room.code);
 
         callback({
@@ -96,12 +97,16 @@ export function setupGameSocket(io: Server) {
     });
 
     // Toggle ready status
-    socket.on('toggle_ready', (callback) => {
+    socket.on('toggle_ready', (dataOrCallback: any, maybeCallback?: any) => {
       try {
+        // Handle both (callback) and (data, callback) signatures
+        const callback = typeof dataOrCallback === 'function' ? dataOrCallback : maybeCallback;
+
         const result = gameManager.getPlayerBySocketId(socket.id);
 
         if (!result) {
-          return callback({ error: 'Not in a room' });
+          if (typeof callback === 'function') callback({ error: 'Not in a room' });
+          return;
         }
 
         const newReady = !result.player.isReady;
@@ -113,40 +118,47 @@ export function setupGameSocket(io: Server) {
           players: serializePlayers(result.room),
         });
 
-        callback({ success: true, isReady: newReady });
+        if (typeof callback === 'function') callback({ success: true, isReady: newReady });
       } catch (error) {
         console.error('Toggle ready error:', error);
-        callback({ error: 'Failed to toggle ready status' });
+        const callback = typeof dataOrCallback === 'function' ? dataOrCallback : maybeCallback;
+        if (typeof callback === 'function') callback({ error: 'Failed to toggle ready status' });
       }
     });
 
     // Start game (host only)
-    socket.on('start_game', async (callback) => {
+    socket.on('start_game', async (dataOrCallback: any, maybeCallback?: any) => {
       try {
+        // Handle both (callback) and (data, callback) signatures
+        const callback = typeof dataOrCallback === 'function' ? dataOrCallback : maybeCallback;
+
         const result = gameManager.getPlayerBySocketId(socket.id);
 
         if (!result || !result.player.isHost) {
-          return callback({ error: 'Only host can start the game' });
+          if (typeof callback === 'function') callback({ error: 'Only host can start the game' });
+          return;
         }
 
-        if (result.room.players.size < 2) {
-          return callback({ error: 'Need at least 2 players to start' });
+        if (result.room.players.size < 1) {
+          if (typeof callback === 'function') callback({ error: 'Need at least 1 player to start' });
+          return;
         }
 
         // Load questions
         const loaded = await gameManager.loadQuestions(result.room);
 
         if (!loaded) {
-          return callback({ error: 'Not enough questions available. Add more questions or select different categories.' });
+          if (typeof callback === 'function') callback({ error: 'Not enough questions available. Add more questions or select different categories.' });
+          return;
         }
 
         result.room.status = 'starting';
 
         io.to(result.room.code).emit('game_starting', {
-          totalRounds: result.room.settings.totalRounds,
+          pointsToWin: result.room.settings.pointsToWin,
         });
 
-        callback({ success: true });
+        if (typeof callback === 'function') callback({ success: true });
 
         // Start first round after delay
         setTimeout(() => {
@@ -154,7 +166,8 @@ export function setupGameSocket(io: Server) {
         }, 3000);
       } catch (error) {
         console.error('Start game error:', error);
-        callback({ error: 'Failed to start game' });
+        const callback = typeof dataOrCallback === 'function' ? dataOrCallback : maybeCallback;
+        if (typeof callback === 'function') callback({ error: 'Failed to start game' });
       }
     });
 
@@ -164,44 +177,61 @@ export function setupGameSocket(io: Server) {
         const result = gameManager.getPlayerBySocketId(socket.id);
 
         if (!result) {
-          return callback({ error: 'Not in a room' });
+          if (typeof callback === 'function') callback({ error: 'Not in a room' });
+          return;
         }
 
         const answerResult = gameManager.checkAnswer(result.room, result.player.id, data.answer);
 
         if (!answerResult) {
-          return callback({ correct: false });
+          if (typeof callback === 'function') callback({ correct: false });
+          return;
         }
 
         if (answerResult.correct) {
-          // Notify all players of the winner
-          io.to(result.room.code).emit('round_won', {
-            winner: {
-              id: result.player.id,
-              name: result.player.name,
-              timeMs: answerResult.timeMs,
-              points: answerResult.points,
-            },
-            correctAnswer: result.room.currentQuestion?.answers[0],
+          // Notify all players that this player answered correctly
+          io.to(result.room.code).emit('player_answered_correctly', {
+            playerId: result.player.id,
+            playerName: result.player.name,
+            points: answerResult.points,
+            timeMs: answerResult.timeMs,
             leaderboard: gameManager.getLeaderboard(result.room).map(serializePlayer),
           });
 
-          callback({ correct: true, points: answerResult.points, timeMs: answerResult.timeMs });
+          if (typeof callback === 'function') callback({ correct: true, points: answerResult.points, timeMs: answerResult.timeMs });
 
-          // Start next round or end game after delay
-          setTimeout(() => {
-            if (result.room.currentRound >= result.room.settings.totalRounds) {
-              endGame(result.room, io);
-            } else {
-              startNextRound(result.room, io);
-            }
-          }, 4000);
+          // Check if everyone has answered correctly
+          const allAnswered = gameManager.checkAllPlayersAnswered(result.room);
+          if (allAnswered) {
+            // End round early and move to next
+            gameManager.endRound(result.room);
+
+            io.to(result.room.code).emit('round_timeout', {
+              correctAnswer: result.room.currentQuestion?.answers[0],
+              leaderboard: gameManager.getLeaderboard(result.room).map(serializePlayer),
+              roundWinner: result.room.roundWinner ? {
+                id: result.room.roundWinner.id,
+                name: result.room.roundWinner.name,
+                timeMs: result.room.roundWinner.fastestAnswer || 0,
+                points: result.room.roundWinner.score,
+              } : null,
+            });
+
+            // Next round or end game
+            setTimeout(() => {
+              if (gameManager.hasWinner(result.room)) {
+                endGame(result.room, io);
+              } else {
+                startNextRound(result.room, io);
+              }
+            }, 3000);
+          }
         } else {
-          callback({ correct: false });
+          if (typeof callback === 'function') callback({ correct: false });
         }
       } catch (error) {
         console.error('Submit answer error:', error);
-        callback({ error: 'Failed to submit answer' });
+        if (typeof callback === 'function') callback({ error: 'Failed to submit answer' });
       }
     });
 
@@ -211,13 +241,15 @@ export function setupGameSocket(io: Server) {
         const result = gameManager.getPlayerBySocketId(socket.id);
 
         if (!result || !result.player.isHost) {
-          return callback({ error: 'Only host can kick players' });
+          if (typeof callback === 'function') callback({ error: 'Only host can kick players' });
+          return;
         }
 
         const kicked = gameManager.kickPlayer(result.room, data.playerId);
 
         if (!kicked) {
-          return callback({ error: 'Cannot kick player' });
+          if (typeof callback === 'function') callback({ error: 'Cannot kick player' });
+          return;
         }
 
         // Notify kicked player
@@ -230,10 +262,10 @@ export function setupGameSocket(io: Server) {
           players: serializePlayers(result.room),
         });
 
-        callback({ success: true });
+        if (typeof callback === 'function') callback({ success: true });
       } catch (error) {
         console.error('Kick player error:', error);
-        callback({ error: 'Failed to kick player' });
+        if (typeof callback === 'function') callback({ error: 'Failed to kick player' });
       }
     });
 
@@ -243,7 +275,8 @@ export function setupGameSocket(io: Server) {
         const result = gameManager.getPlayerBySocketId(socket.id);
 
         if (!result || !result.player.isHost) {
-          return callback({ error: 'Only host can restart' });
+          if (typeof callback === 'function') callback({ error: 'Only host can restart' });
+          return;
         }
 
         gameManager.resetRoom(result.room);
@@ -252,10 +285,10 @@ export function setupGameSocket(io: Server) {
           room: serializeRoom(result.room),
         });
 
-        callback({ success: true });
+        if (typeof callback === 'function') callback({ success: true });
       } catch (error) {
         console.error('Play again error:', error);
-        callback({ error: 'Failed to restart game' });
+        if (typeof callback === 'function') callback({ error: 'Failed to restart game' });
       }
     });
 
@@ -311,24 +344,15 @@ function startNextRound(room: GameRoom, io: Server) {
   // Send question without answers
   io.to(room.code).emit('round_start', {
     round: room.currentRound,
-    totalRounds: room.settings.totalRounds,
     question: {
       type: question.type,
       content: question.content,
+      textOverlay: question.textOverlay,
       categoryName: question.categoryName,
       categoryColor: question.categoryColor,
     },
     roundTime: room.settings.roundTime,
   });
-
-  // Schedule hint
-  if (room.settings.showHints && question.hint) {
-    setTimeout(() => {
-      if (room.status === 'playing' && room.currentQuestion?.id === question.id) {
-        io.to(room.code).emit('hint_revealed', { hint: question.hint });
-      }
-    }, room.settings.hintDelay * 1000);
-  }
 
   // Schedule round timeout
   setTimeout(() => {
@@ -338,11 +362,17 @@ function startNextRound(room: GameRoom, io: Server) {
       io.to(room.code).emit('round_timeout', {
         correctAnswer: question.answers[0],
         leaderboard: gameManager.getLeaderboard(room).map(serializePlayer),
+        roundWinner: room.roundWinner ? {
+          id: room.roundWinner.id,
+          name: room.roundWinner.name,
+          timeMs: room.roundWinner.fastestAnswer || 0,
+          points: room.roundWinner.score,
+        } : null,
       });
 
       // Next round or end game
       setTimeout(() => {
-        if (room.currentRound >= room.settings.totalRounds) {
+        if (gameManager.hasWinner(room)) {
           endGame(room, io);
         } else {
           startNextRound(room, io);

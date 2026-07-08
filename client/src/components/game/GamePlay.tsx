@@ -1,7 +1,6 @@
 import { useState, useEffect, useRef, FormEvent } from 'react';
 import { socketService } from '../../lib/socket';
 import { useGameStore } from '../../stores/gameStore';
-import toast from 'react-hot-toast';
 import clsx from 'clsx';
 
 export function GamePlay() {
@@ -18,14 +17,16 @@ export function GamePlay() {
     status,
     roundWinner,
     correctAnswer,
-    leaderboard,
   } = useGameStore();
 
   const [answer, setAnswer] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [shake, setShake] = useState(false);
+  const [wrongAnswers, setWrongAnswers] = useState<string[]>([]);
+  const [playerAnswerTimes, setPlayerAnswerTimes] = useState<Record<string, number>>({});
+  const [hasAnsweredCorrectly, setHasAnsweredCorrectly] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
-  const timerRef = useRef<NodeJS.Timeout | null>(null);
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   // Timer countdown
   useEffect(() => {
@@ -48,9 +49,28 @@ export function GamePlay() {
   useEffect(() => {
     if (status === 'playing') {
       setAnswer('');
+      setWrongAnswers([]);
+      setPlayerAnswerTimes({});
+      setHasAnsweredCorrectly(false);
       inputRef.current?.focus();
     }
   }, [status, currentRound]);
+
+  // Listen for player answered events to track times
+  useEffect(() => {
+    const socket = socketService.getSocket();
+    if (!socket) return;
+
+    const handlePlayerAnswered = (data: { playerId: string; playerName: string; timeMs: number }) => {
+      setPlayerAnswerTimes(prev => ({ ...prev, [data.playerId]: data.timeMs }));
+    };
+
+    socket.on('player_answered_correctly', handlePlayerAnswered);
+
+    return () => {
+      socket.off('player_answered_correctly', handlePlayerAnswered);
+    };
+  }, []);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -68,6 +88,10 @@ export function GamePlay() {
       if (!response.correct) {
         setShake(true);
         setTimeout(() => setShake(false), 500);
+        setWrongAnswers(prev => [...prev, answer.trim()]);
+        setAnswer('');
+      } else {
+        setHasAnsweredCorrectly(true);
         setAnswer('');
       }
     } catch (error) {
@@ -120,12 +144,19 @@ export function GamePlay() {
             {/* Question Display */}
             <div className="mb-6">
               {currentQuestion?.type === 'IMAGE' ? (
-                <div className="flex justify-center">
+                <div className="flex justify-center relative">
                   <img
                     src={currentQuestion.content}
                     alt="Question"
                     className="max-h-96 rounded-lg object-contain"
                   />
+                  {currentQuestion.textOverlay && (
+                    <div className="absolute inset-0 flex items-center justify-center">
+                      <p className="text-3xl font-bold text-white px-6 py-3 bg-black/50 rounded-lg backdrop-blur-sm">
+                        {currentQuestion.textOverlay}
+                      </p>
+                    </div>
+                  )}
                 </div>
               ) : (
                 <div className="text-center py-8">
@@ -171,30 +202,37 @@ export function GamePlay() {
             )}
 
             {/* Answer Input */}
-            <form onSubmit={handleSubmit}>
-              <div className={clsx('relative', shake && 'animate-shake')}>
-                <input
-                  ref={inputRef}
-                  type="text"
-                  value={answer}
-                  onChange={(e) => setAnswer(e.target.value)}
-                  placeholder={status === 'playing' ? 'Type your answer...' : 'Waiting for next round...'}
-                  disabled={status !== 'playing'}
-                  className="w-full px-6 py-4 text-xl rounded-xl border-2 border-gray-700 focus:border-indigo-500"
-                  autoComplete="off"
-                  autoCorrect="off"
-                  autoCapitalize="off"
-                  spellCheck={false}
-                />
-                <button
-                  type="submit"
-                  disabled={status !== 'playing' || !answer.trim() || isSubmitting}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 btn btn-primary px-6"
-                >
-                  {isSubmitting ? '...' : 'Submit'}
-                </button>
+            {!hasAnsweredCorrectly && (
+              <form onSubmit={handleSubmit}>
+                <div className={clsx('relative', shake && 'animate-shake')}>
+                  <input
+                    ref={inputRef}
+                    type="text"
+                    value={answer}
+                    onChange={(e) => setAnswer(e.target.value)}
+                    placeholder={status === 'playing' ? 'Type your answer...' : 'Waiting for next round...'}
+                    disabled={status !== 'playing'}
+                    className="w-full px-6 py-4 text-xl rounded-xl border-2 border-gray-700 focus:border-indigo-500"
+                    autoComplete="off"
+                    autoCorrect="off"
+                    autoCapitalize="off"
+                    spellCheck={false}
+                  />
+                  <button
+                    type="submit"
+                    disabled={status !== 'playing' || !answer.trim() || isSubmitting}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 btn btn-primary px-6"
+                  >
+                    {isSubmitting ? '...' : 'Submit'}
+                  </button>
+                </div>
+              </form>
+            )}
+            {hasAnsweredCorrectly && status === 'playing' && (
+              <div className="text-center py-4">
+                <p className="text-xl text-green-400 font-medium">✓ You answered correctly! Waiting for other players...</p>
               </div>
-            </form>
+            )}
           </div>
         </div>
 
@@ -202,34 +240,55 @@ export function GamePlay() {
         <div className="card h-fit">
           <h3 className="font-bold text-lg mb-3">Leaderboard</h3>
           <div className="space-y-2">
-            {sortedPlayers.map((player, index) => (
-              <div
-                key={player.id}
-                className={clsx(
-                  'flex items-center justify-between p-2 rounded-lg',
-                  player.id === playerId && 'bg-indigo-900/30 border border-indigo-700',
-                  player.id === roundWinner?.id && status === 'between_rounds' && 'bg-green-900/30 border border-green-700'
-                )}
-              >
-                <div className="flex items-center gap-2">
-                  <span
-                    className={clsx(
-                      'w-6 h-6 rounded-full flex items-center justify-center text-sm font-bold',
-                      index === 0 && 'bg-yellow-500 text-yellow-900',
-                      index === 1 && 'bg-gray-400 text-gray-800',
-                      index === 2 && 'bg-amber-600 text-amber-900',
-                      index > 2 && 'bg-gray-700 text-gray-300'
-                    )}
-                  >
-                    {index + 1}
-                  </span>
-                  <span className="font-medium truncate max-w-[100px]">
-                    {player.name}
-                  </span>
+            {sortedPlayers.map((player, index) => {
+              const hasAnswered = playerAnswerTimes[player.id];
+              const isCurrentPlayer = player.id === playerId;
+
+              return (
+                <div
+                  key={player.id}
+                  className={clsx(
+                    'p-2 rounded-lg',
+                    isCurrentPlayer && 'bg-indigo-900/30 border border-indigo-700',
+                    player.id === roundWinner?.id && status === 'between_rounds' && 'bg-green-900/30 border border-green-700'
+                  )}
+                >
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={clsx(
+                          'w-6 h-6 rounded-full flex items-center justify-center text-sm font-bold',
+                          index === 0 && 'bg-yellow-500 text-yellow-900',
+                          index === 1 && 'bg-gray-400 text-gray-800',
+                          index === 2 && 'bg-amber-600 text-amber-900',
+                          index > 2 && 'bg-gray-700 text-gray-300'
+                        )}
+                      >
+                        {index + 1}
+                      </span>
+                      <span className="font-medium truncate max-w-[100px]">
+                        {player.name}
+                      </span>
+                    </div>
+                    <span className="font-bold text-indigo-400">{player.score}</span>
+                  </div>
+
+                  {/* Show answer time if player has answered correctly */}
+                  {hasAnswered && status === 'playing' && (
+                    <div className="mt-1 text-xs text-green-400">
+                      ✓ {(hasAnswered / 1000).toFixed(2)}s
+                    </div>
+                  )}
+
+                  {/* Show wrong answers for current player */}
+                  {isCurrentPlayer && wrongAnswers.length > 0 && status === 'playing' && (
+                    <div className="mt-1 text-xs text-red-400">
+                      ✗ {wrongAnswers.join(', ')}
+                    </div>
+                  )}
                 </div>
-                <span className="font-bold text-indigo-400">{player.score}</span>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       </div>

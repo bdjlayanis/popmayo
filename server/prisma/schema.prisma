@@ -7,7 +7,6 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-// Admin users for back office
 model Admin {
   id        String   @id @default(cuid())
   username  String   @unique
@@ -16,7 +15,6 @@ model Admin {
   updatedAt DateTime @updatedAt
 }
 
-// Question categories
 model Category {
   id          String     @id @default(cuid())
   name        String     @unique
@@ -28,37 +26,36 @@ model Category {
   questions   Question[]
 }
 
-// Questions for the game
 model Question {
-  id             String       @id @default(cuid())
-  type           QuestionType @default(IMAGE)
-  content        String       // URL for image or text content
-  answers        String[]     // Array of acceptable answers
-  hint           String?      // Optional hint
-  difficulty     Int          @default(1) // 1-5 difficulty scale
-  categoryId     String
-  category       Category     @relation(fields: [categoryId], references: [id], onDelete: Cascade)
-  isActive       Boolean      @default(true)
-  timesPlayed    Int          @default(0)
-  timesCorrect   Int          @default(0)
-  createdAt      DateTime     @default(now())
-  updatedAt      DateTime     @updatedAt
+  id           String       @id @default(cuid())
+  type         QuestionType @default(IMAGE)
+  content      String
+  textOverlay  String?
+  answers      String[]
+  hint         String?
+  difficulty   Int          @default(1)
+  categoryId   String
+  isActive     Boolean      @default(true)
+  timesPlayed  Int          @default(0)
+  timesCorrect Int          @default(0)
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+  category     Category     @relation(fields: [categoryId], references: [id], onDelete: Cascade)
 
   @@index([categoryId])
   @@index([isActive])
 }
 
+model GameStats {
+  id           String   @id @default(cuid())
+  roomCode     String
+  playerCount  Int
+  roundsPlayed Int
+  winnerName   String?
+  createdAt    DateTime @default(now())
+}
+
 enum QuestionType {
   IMAGE
   TEXT
-}
-
-// Game statistics (optional, for tracking)
-model GameStats {
-  id            String   @id @default(cuid())
-  roomCode      String
-  playerCount   Int
-  roundsPlayed  Int
-  winnerName    String?
-  createdAt     DateTime @default(now())
 }

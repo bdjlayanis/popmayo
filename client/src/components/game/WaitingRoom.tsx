@@ -79,7 +79,7 @@ export function WaitingRoom() {
         <div className="lg:col-span-2">
           <div className="card">
             <h2 className="text-xl font-bold mb-4">
-              Players ({players.length}/{settings.maxPlayers})
+              Joueurs ({players.length})
             </h2>
             <div className="grid sm:grid-cols-2 gap-3">
               {players.map((player) => (
@@ -154,76 +154,108 @@ export function WaitingRoom() {
         <div className="card">
           <h2 className="text-xl font-bold mb-4">Game Settings</h2>
 
+          {/* Room Name */}
+          <div className="mb-4">
+            <label className="block text-sm text-gray-400 mb-2">
+              Nom du salon
+            </label>
+            {isHost ? (
+              <input
+                type="text"
+                value={settings.roomName || ''}
+                onChange={(e) => handleUpdateSettings({ roomName: e.target.value })}
+                placeholder={`Salon de ${players.find(p => p.isHost)?.name || 'l\'hôte'}`}
+                className="w-full px-4 py-2 rounded-lg"
+                maxLength={30}
+              />
+            ) : (
+              <div className="text-lg font-medium text-white">
+                {settings.roomName || `Salon de ${players.find(p => p.isHost)?.name || 'l\'hôte'}`}
+              </div>
+            )}
+          </div>
+
           {/* Round Time */}
           <div className="mb-4">
-            <label className="block text-sm text-gray-400 mb-1">
-              Round Time: {settings.roundTime}s
+            <label className="block text-sm text-gray-400 mb-2">
+              Temps par round (secondes)
             </label>
             {isHost ? (
               <input
-                type="range"
+                type="number"
                 min="10"
-                max="60"
-                step="5"
+                max="120"
                 value={settings.roundTime}
-                onChange={(e) => handleUpdateSettings({ roundTime: parseInt(e.target.value) })}
-                className="w-full"
+                onChange={(e) => handleUpdateSettings({ roundTime: parseInt(e.target.value) || 30 })}
+                className="w-full px-4 py-2 rounded-lg"
               />
             ) : (
-              <div className="h-2 bg-gray-700 rounded-full">
-                <div
-                  className="h-full bg-indigo-600 rounded-full"
-                  style={{ width: `${(settings.roundTime / 60) * 100}%` }}
-                />
+              <div className="text-2xl font-bold text-indigo-400">
+                {settings.roundTime}s
               </div>
             )}
           </div>
 
-          {/* Total Rounds */}
+          {/* Points to Win */}
           <div className="mb-4">
-            <label className="block text-sm text-gray-400 mb-1">
-              Total Rounds: {settings.totalRounds}
+            <label className="block text-sm text-gray-400 mb-2">
+              Points pour gagner
             </label>
             {isHost ? (
               <input
-                type="range"
-                min="5"
-                max="30"
-                step="5"
-                value={settings.totalRounds}
-                onChange={(e) => handleUpdateSettings({ totalRounds: parseInt(e.target.value) })}
-                className="w-full"
+                type="number"
+                min="10"
+                max="200"
+                step="10"
+                value={settings.pointsToWin}
+                onChange={(e) => handleUpdateSettings({ pointsToWin: parseInt(e.target.value) || 50 })}
+                className="w-full px-4 py-2 rounded-lg"
               />
             ) : (
-              <div className="h-2 bg-gray-700 rounded-full">
-                <div
-                  className="h-full bg-indigo-600 rounded-full"
-                  style={{ width: `${(settings.totalRounds / 30) * 100}%` }}
-                />
+              <div className="text-2xl font-bold text-indigo-400">
+                {settings.pointsToWin} points
               </div>
             )}
           </div>
 
-          {/* Max Players */}
+          {/* Points Mode */}
           <div className="mb-4">
-            <label className="block text-sm text-gray-400 mb-1">
-              Max Players: {settings.maxPlayers}
+            <label className="block text-sm text-gray-400 mb-2">
+              Mode de points
             </label>
             {isHost ? (
-              <input
-                type="range"
-                min="2"
-                max="30"
-                value={settings.maxPlayers}
-                onChange={(e) => handleUpdateSettings({ maxPlayers: parseInt(e.target.value) })}
-                className="w-full"
-              />
+              <select
+                value={settings.pointsMode}
+                onChange={(e) => handleUpdateSettings({ pointsMode: e.target.value as 'speed' | 'fixed' })}
+                className="w-full px-4 py-2 rounded-lg"
+              >
+                <option value="speed">Basé sur la vitesse (10, 8, 6, 4, 2 pts)</option>
+                <option value="fixed">Points fixes (10 pts pour tous)</option>
+              </select>
             ) : (
-              <div className="h-2 bg-gray-700 rounded-full">
-                <div
-                  className="h-full bg-indigo-600 rounded-full"
-                  style={{ width: `${(settings.maxPlayers / 30) * 100}%` }}
-                />
+              <div className="text-sm text-gray-300">
+                {settings.pointsMode === 'speed' ? 'Basé sur la vitesse' : 'Points fixes'}
+              </div>
+            )}
+          </div>
+
+          {/* Category Mode */}
+          <div className="mb-4">
+            <label className="block text-sm text-gray-400 mb-2">
+              Mode de catégories
+            </label>
+            {isHost ? (
+              <select
+                value={settings.categoryMode}
+                onChange={(e) => handleUpdateSettings({ categoryMode: e.target.value as 'union' | 'intersection' })}
+                className="w-full px-4 py-2 rounded-lg"
+              >
+                <option value="union">Union (toutes les catégories sélectionnées)</option>
+                <option value="intersection">Intersection (questions dans toutes les catégories)</option>
+              </select>
+            ) : (
+              <div className="text-sm text-gray-300">
+                {settings.categoryMode === 'union' ? 'Union' : 'Intersection'}
               </div>
             )}
           </div>
@@ -238,21 +270,7 @@ export function WaitingRoom() {
                 disabled={!isHost}
                 className="w-5 h-5 rounded"
               />
-              <span className="text-sm text-gray-300">Public Room</span>
-            </label>
-          </div>
-
-          {/* Show Hints Toggle */}
-          <div className="mb-4">
-            <label className="flex items-center gap-3">
-              <input
-                type="checkbox"
-                checked={settings.showHints}
-                onChange={(e) => isHost && handleUpdateSettings({ showHints: e.target.checked })}
-                disabled={!isHost}
-                className="w-5 h-5 rounded"
-              />
-              <span className="text-sm text-gray-300">Show Hints</span>
+              <span className="text-sm text-gray-300">Salon Public</span>
             </label>
           </div>
 

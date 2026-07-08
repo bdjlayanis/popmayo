@@ -10,18 +10,19 @@ export interface Player {
 }
 
 export interface GameSettings {
-  maxPlayers: number;
   roundTime: number;
-  totalRounds: number;
+  pointsToWin: number;
   categoryIds: string[];
   isPublic: boolean;
-  showHints: boolean;
-  hintDelay: number;
+  roomName?: string;
+  pointsMode: 'speed' | 'fixed';
+  categoryMode: 'union' | 'intersection';
 }
 
 export interface GameQuestion {
   type: 'IMAGE' | 'TEXT';
   content: string;
+  textOverlay?: string | null;
   categoryName: string;
   categoryColor: string;
 }
@@ -97,13 +98,12 @@ const initialState = {
   roomCode: null,
   players: [],
   settings: {
-    maxPlayers: 20,
     roundTime: 30,
-    totalRounds: 10,
+    pointsToWin: 50,
     categoryIds: [],
     isPublic: false,
-    showHints: true,
-    hintDelay: 15,
+    pointsMode: 'speed' as const,
+    categoryMode: 'union' as const,
   },
   isHost: false,
   status: 'idle' as const,
